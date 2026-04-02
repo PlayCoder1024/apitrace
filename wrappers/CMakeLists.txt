@@ -49,6 +49,7 @@ include_directories (
     ${CMAKE_BINARY_DIR}/dispatch
     ${CMAKE_SOURCE_DIR}/dispatch
     ${CMAKE_SOURCE_DIR}/lib/guids
+    ${CMAKE_SOURCE_DIR}/lib/image
     ${CMAKE_SOURCE_DIR}/thirdparty/crc32c
 )
 
@@ -86,6 +87,7 @@ add_convenience_library (gltrace_common
     config.cpp
     gltrace_arrays.cpp
     gltrace_state.cpp
+    gltrace_grab.cpp
     glmemshadow.hpp
     glmemshadow.cpp
     gltrace_unpack_compressed.hpp
@@ -95,6 +97,7 @@ add_dependencies (gltrace_common glproc)
 target_link_libraries (gltrace_common
     glhelpers
     trace
+    image
 )
 
 if (WIN32)

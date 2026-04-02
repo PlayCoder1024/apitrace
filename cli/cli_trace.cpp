@@ -96,6 +96,8 @@ static int
 traceProgram(trace::API api,
              char * const *argv,
              const char *output,
+             const char *frames,
+             const char *framesDir,
              int verbose,
              bool debug,
              bool mhook,
@@ -270,6 +272,12 @@ traceProgram(trace::API api,
         if (output) {
             os::setEnvironment("TRACE_FILE", output);
         }
+        if (frames) {
+            os::setEnvironment("TRACE_FRAME_IMAGES", frames);
+        }
+        if (framesDir) {
+            os::setEnvironment("TRACE_FRAME_IMAGES_DIR", framesDir);
+        }
         if (timestamp) {
             os::setEnvironment("TRACE_TIMESTAMP", "1");
         }
@@ -319,6 +327,12 @@ exit:
     if (output) {
         os::unsetEnvironment("TRACE_FILE");
     }
+    if (frames) {
+        os::unsetEnvironment("TRACE_FRAME_IMAGES");
+    }
+    if (framesDir) {
+        os::unsetEnvironment("TRACE_FRAME_IMAGES_DIR");
+    }
     
     return status;
 
@@ -349,6 +363,9 @@ usage(void)
         "                        default is `gl`\n"
         "    -o, --output=TRACE  specify output trace file;\n"
         "                        default is `PROGRAM.trace`\n"
+        "    -f, --frames=SET    grab frame images instead of tracing APIs;\n"
+        "                        `SET` is the list of frames to grab (e.g., 10,20-30)\n"
+        "    --frames-dir=DIR    specify directory for grabbed frame images\n"
         "    -t, --timestamp     append timestamp to output trace filename\n"
 #ifdef TRACE_VARIABLE
         "    -d,  --debug        run inside debugger (gdb/lldb)\n"
@@ -360,7 +377,7 @@ usage(void)
 }
 
 const static char *
-shortOptions = "+hva:o:dmt";
+shortOptions = "+hva:o:f:dmt";
 
 const static struct option
 longOptions[] = {
@@ -368,6 +385,8 @@ longOptions[] = {
     { "verbose", no_argument, 0, 'v' },
     { "api", required_argument, 0, 'a' },
     { "output", required_argument, 0, 'o' },
+    { "frames", required_argument, 0, 'f' },
+    { "frames-dir", required_argument, 0, 0 },
     { "debug", no_argument, 0, 'd' },
     { "mhook", no_argument, 0, 'm' },
     { "timestamp", no_argument, 0, 't' },
@@ -386,12 +405,15 @@ command(int argc, char *argv[])
 #endif
     ;
     const char *output = NULL;
+    const char *frames = NULL;
+    const char *framesDir = NULL;
     bool debug = false;
     bool mhook = false;
     bool timestamp = false;
 
     int opt;
-    while ((opt = getopt_long(argc, argv, shortOptions, longOptions, NULL)) != -1) {
+    int longIndex;
+    while ((opt = getopt_long(argc, argv, shortOptions, longOptions, &longIndex)) != -1) {
         switch (opt) {
         case 'h':
             usage();
@@ -430,6 +452,14 @@ command(int argc, char *argv[])
         case 'o':
             output = optarg;
             break;
+        case 'f':
+            frames = optarg;
+            break;
+        case 0:
+            if (strcmp(longOptions[longIndex].name, "frames-dir") == 0) {
+                framesDir = optarg;
+            }
+            break;
         case 'd':
             debug = true;
             break;
@@ -453,7 +483,7 @@ command(int argc, char *argv[])
     }
 
     assert(argv[argc] == 0);
-    return traceProgram(api, argv + optind, output, verbose, debug, mhook, timestamp);
+    return traceProgram(api, argv + optind, output, frames, framesDir, verbose, debug, mhook, timestamp);
 }
 
 const Command trace_command = {

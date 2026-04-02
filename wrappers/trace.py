@@ -580,8 +580,28 @@ class Tracer:
         print()
 
     def traceFunctionImplBody(self, function):
+        is_swapbuffers = function.name in [
+            'eglSwapBuffers', 'eglSwapBuffersWithDamageEXT', 'eglSwapBuffersWithDamageKHR',
+            'glXSwapBuffers', 'wglSwapBuffers', 'CGLFlushDrawable', 'Present'
+        ]
+
+        print('    unsigned _call = 0;')
+        print('    if (trace::grabFrameMode) {')
+        self.invokeFunction(function)
+        if is_swapbuffers:
+            print('        trace::currentFrame++;')
+            print('        if (trace::isGrabFrame(trace::currentFrame)) {')
+            print('            void gltrace_grabFrameImage();')
+            print('            gltrace_grabFrameImage();')
+            print('        }')
+        if function.type is stdapi.Void:
+            print('        return;')
+        else:
+            print('        return _result;')
+        print('    }')
+
         if not function.internal:
-            print('    unsigned _call = trace::localWriter.beginEnter(&_%s_sig);' % (function.name,))
+            print('    _call = trace::localWriter.beginEnter(&_%s_sig);' % (function.name,))
             for arg in function.args:
                 if not arg.output:
                     self.serializeArg(function, arg)

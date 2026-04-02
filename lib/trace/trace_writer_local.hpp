@@ -119,6 +119,16 @@ namespace trace {
      */
     extern LocalWriter localWriter;
 
+    extern bool grabFrameMode;
+    extern unsigned currentFrame;
+    
+    // Check if the given frame should be grabbed
+    bool isGrabFrame(unsigned frame);
+
+    // forward declaration of CallSet
+    class CallSet;
+    extern CallSet *grabFrameSet;
+
     void fakeMemcpy(const void *ptr, size_t size);
 
 } /* namespace trace */

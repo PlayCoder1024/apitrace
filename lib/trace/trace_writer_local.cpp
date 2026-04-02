@@ -37,6 +37,7 @@
 #include "trace_option.hpp"
 #include "trace_ostream.hpp"
 #include "trace_writer_local.hpp"
+#include "trace_callset.hpp"
 #include "trace_format.hpp"
 #include "os_backtrace.hpp"
 
@@ -47,6 +48,13 @@
 
 namespace trace {
 
+bool grabFrameMode = false;
+unsigned currentFrame = 0;
+CallSet *grabFrameSet = nullptr;
+
+bool isGrabFrame(unsigned frame) {
+    return grabFrameSet && grabFrameSet->contains(frame);
+}
 
 static const char *memcpy_args[3] = {"dest", "src", "n"};
 const FunctionSig memcpy_sig = {0, "memcpy", 3, memcpy_args};
@@ -72,7 +80,18 @@ LocalWriter::LocalWriter() :
     sharedPtrThis(std::make_shared<LocalWriter*>(this))
 {
     os::String process = os::getProcessName();
-    os::log("apitrace: loaded into %s\n", process.str());
+    fprintf(stderr, "apitrace: LocalWriter loaded into %s\n", process.str());
+
+    // Initialize grab frame mode if environment variable is set
+    const char *framesEnv = getenv("TRACE_FRAME_IMAGES");
+    if (framesEnv && framesEnv[0]) {
+        fprintf(stderr, "apitrace: grab frame mode enabled for frames: %s\n", framesEnv);
+        grabFrameMode = true;
+        grabFrameSet = new CallSet();
+        grabFrameSet->merge(framesEnv);
+    } else {
+        fprintf(stderr, "apitrace: grab frame mode disabled (TRACE_FRAME_IMAGES not set or empty)\n");
+    }
 
     // Install the signal handlers as early as possible, to prevent
     // interfering with the application's signal handling.
