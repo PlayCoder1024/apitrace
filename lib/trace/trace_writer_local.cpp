@@ -56,6 +56,10 @@ bool isGrabFrame(unsigned frame) {
     return grabFrameSet && grabFrameSet->contains(frame);
 }
 
+bool isLastGrabFrame(unsigned frame) {
+    return grabFrameSet && grabFrameSet->getLast() == frame;
+}
+
 static const char *memcpy_args[3] = {"dest", "src", "n"};
 const FunctionSig memcpy_sig = {0, "memcpy", 3, memcpy_args};
 

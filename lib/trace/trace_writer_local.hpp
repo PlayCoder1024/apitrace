@@ -124,6 +124,9 @@ namespace trace {
     
     // Check if the given frame should be grabbed
     bool isGrabFrame(unsigned frame);
+    
+    // Check if the given frame is the last frame to be grabbed
+    bool isLastGrabFrame(unsigned frame);
 
     // forward declaration of CallSet
     class CallSet;

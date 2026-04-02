@@ -9,6 +9,12 @@
 #include <memory>
 #include <string>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <process.h>
+#define _exit _exit
+#else
+#include <unistd.h>
+#endif
 
 extern "C" void gltrace_grabFrameImage() {
     fprintf(stderr, "apitrace: grabbing frame %u\n", trace::currentFrame);
@@ -50,7 +56,7 @@ extern "C" void gltrace_grabFrameImage() {
     fprintf(stderr, "apitrace: saving to %s\n", fileStr.c_str());
 
     // Write image asynchronously
-    std::thread([width, height, pixels, fileStr]() {
+    std::thread([width, height, pixels, fileStr, frame]() {
         // Assume bottom-to-top (OpenGL default)
         image::Image img(width, height, 4, true);
         memcpy(img.pixels, pixels->data(), img.sizeInBytes());
@@ -58,6 +64,11 @@ extern "C" void gltrace_grabFrameImage() {
             fprintf(stderr, "apitrace: frame %s saved\n", fileStr.c_str());
         } else {
             fprintf(stderr, "apitrace: error: failed to save frame %s\n", fileStr.c_str());
+        }
+
+        if (trace::isLastGrabFrame(frame)) {
+            fprintf(stderr, "apitrace: last frame %u grabbed, exiting...\n", frame);
+            _exit(0);
         }
     }).detach();
 }
