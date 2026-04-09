@@ -4,7 +4,6 @@
 #include "os_string.hpp"
 #include "trace_writer_local.hpp"
 
-#include <thread>
 #include <vector>
 #include <memory>
 #include <string>
@@ -55,20 +54,18 @@ extern "C" void gltrace_grabFrameImage() {
 
     fprintf(stderr, "apitrace: saving to %s\n", fileStr.c_str());
 
-    // Write image asynchronously
-    std::thread([width, height, pixels, fileStr, frame]() {
-        // Assume bottom-to-top (OpenGL default)
-        image::Image img(width, height, 4, true);
-        memcpy(img.pixels, pixels->data(), img.sizeInBytes());
-        if (img.writeBMP(fileStr.c_str())) {
-            fprintf(stderr, "apitrace: frame %s saved\n", fileStr.c_str());
-        } else {
-            fprintf(stderr, "apitrace: error: failed to save frame %s\n", fileStr.c_str());
-        }
+    // Write image synchronously to avoid detached threads running after
+    // wrapper unload, which can crash during process teardown.
+    image::Image img(width, height, 4, true);
+    memcpy(img.pixels, pixels->data(), img.sizeInBytes());
+    if (img.writeBMP(fileStr.c_str())) {
+        fprintf(stderr, "apitrace: frame %s saved\n", fileStr.c_str());
+    } else {
+        fprintf(stderr, "apitrace: error: failed to save frame %s\n", fileStr.c_str());
+    }
 
-        if (trace::isLastGrabFrame(frame)) {
-            fprintf(stderr, "apitrace: last frame %u grabbed, exiting...\n", frame);
-            _exit(0);
-        }
-    }).detach();
+    if (trace::isLastGrabFrame(frame)) {
+        fprintf(stderr, "apitrace: last frame %u grabbed, exiting...\n", frame);
+        _exit(0);
+    }
 }

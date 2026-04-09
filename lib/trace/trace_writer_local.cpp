@@ -84,7 +84,7 @@ LocalWriter::LocalWriter() :
     sharedPtrThis(std::make_shared<LocalWriter*>(this))
 {
     os::String process = os::getProcessName();
-    fprintf(stderr, "apitrace: LocalWriter loaded into %s\n", process.str());
+    os::log("apitrace: LocalWriter loaded into %s\n", process.str());
 
     // Initialize grab frame mode if environment variable is set
     const char *framesEnv = getenv("TRACE_FRAME_IMAGES");
@@ -315,6 +315,10 @@ LocalWriter localWriter;
 
 
 void fakeMemcpy(const void *ptr, size_t size) {
+    if (grabFrameMode) {
+        return;
+    }
+
     assert(ptr);
     if (!size) {
         return;
@@ -351,4 +355,3 @@ void fakeMemcpy(const void *ptr, size_t size) {
 
 
 } /* namespace trace */
-
