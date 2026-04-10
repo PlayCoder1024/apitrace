@@ -319,6 +319,64 @@ class GlTracer(Tracer):
             Tracer.traceApi(self, api)
             
             print('static %s _wrapProcAddress(%s procName, %s procPtr) {' % (retType, argType, retType))
+            print('    bool _dbg_getproc = getenv("TRACE_GETPROC_DEBUG") != NULL;')
+            print('    bool _dbg_name = strcmp("glCreateProgram", (const char *)procName) == 0 ||')
+            print('                     strcmp("glCreateShader", (const char *)procName) == 0 ||')
+            print('                     strcmp("glShaderSource", (const char *)procName) == 0;')
+            print('    if (_dbg_getproc && _dbg_name) {')
+            print('        os::log("apitrace: getproc enter %s ptr=%p\\n", (const char *)procName, (void *)procPtr);')
+            print('    }')
+
+            # Compatibility mode: when only grabbing selected frame images,
+            # avoid hijacking function pointers completely, but still try a
+            # public symbol fallback to avoid NULL core entry-points.
+            print('    if (trace::grabFrameMode || getenv("TRACE_PASSTHROUGH_GETPROCADDRESS")) {')
+            print('        if (!procPtr) {')
+            print('            procPtr = (%s)_getPublicProcAddress((const char *)procName);' % (retType,))
+            print('        }')
+            print('        if (_dbg_getproc && _dbg_name) {')
+            print('            os::log("apitrace: getproc passthrough fallback %s ptr=%p\\n", (const char *)procName, (void *)procPtr);')
+            print('        }')
+            print('        bool _mustWrap = false;')
+            print('        if (')
+            print('            strcmp("glXCreateContext", (const char *)procName) == 0 ||')
+            print('            strcmp("glXCreateContextAttribsARB", (const char *)procName) == 0 ||')
+            print('            strcmp("glXCreateContextWithConfigSGIX", (const char *)procName) == 0 ||')
+            print('            strcmp("glXCreateNewContext", (const char *)procName) == 0 ||')
+            print('            strcmp("glXDestroyContext", (const char *)procName) == 0 ||')
+            print('            strcmp("glXMakeCurrent", (const char *)procName) == 0 ||')
+            print('            strcmp("glXMakeContextCurrent", (const char *)procName) == 0 ||')
+            print('            strcmp("glXMakeCurrentReadSGI", (const char *)procName) == 0 ||')
+            print('            strcmp("glXSwapBuffers", (const char *)procName) == 0 ||')
+            print('            strcmp("eglCreateContext", (const char *)procName) == 0 ||')
+            print('            strcmp("eglDestroyContext", (const char *)procName) == 0 ||')
+            print('            strcmp("eglMakeCurrent", (const char *)procName) == 0 ||')
+            print('            strcmp("eglSwapBuffers", (const char *)procName) == 0 ||')
+            print('            strcmp("wglCreateContext", (const char *)procName) == 0 ||')
+            print('            strcmp("wglCreateContextAttribsARB", (const char *)procName) == 0 ||')
+            print('            strcmp("wglCreateLayerContext", (const char *)procName) == 0 ||')
+            print('            strcmp("wglDeleteContext", (const char *)procName) == 0 ||')
+            print('            strcmp("wglMakeCurrent", (const char *)procName) == 0 ||')
+            print('            strcmp("wglMakeContextCurrentARB", (const char *)procName) == 0 ||')
+            print('            strcmp("wglMakeContextCurrentEXT", (const char *)procName) == 0 ||')
+            print('            strcmp("wglSwapBuffers", (const char *)procName) == 0')
+            print('        ) {')
+            print('            _mustWrap = true;')
+            print('        }')
+            print('        if (!_mustWrap && procPtr) {')
+            print('            return procPtr;')
+            print('        }')
+            print('    }')
+
+            # Some applications request core GL entry points via *GetProcAddress
+            # and expect non-NULL pointers. Drivers/interposers can return NULL
+            # there, so fallback to public symbol lookup before giving up.
+            print('    if (!procPtr) {')
+            print('        procPtr = (%s)_getPublicProcAddress((const char *)procName);' % (retType,))
+            print('    }')
+            print('    if (_dbg_getproc && _dbg_name) {')
+            print('        os::log("apitrace: getproc normal fallback %s ptr=%p\\n", (const char *)procName, (void *)procPtr);')
+            print('    }')
 
             # Provide fallback functions to missing debug functions
             print('    if (!procPtr) {')
@@ -330,7 +388,8 @@ class GlTracer(Tracer):
                     print('        }')
                 else_ = 'else '
             print('        %s{' % else_)
-            print('            return NULL;')
+            print('            // Keep going: for known GL entry-points we can still')
+            print('            // return our wrapper and rely on lazy dispatch lookup.')
             print('        }')
             print('    }')
 
@@ -338,8 +397,10 @@ class GlTracer(Tracer):
                 ptype = function_pointer_type(function)
                 pvalue = function_pointer_value(function)
                 print('    if (strcmp("%s", (const char *)procName) == 0) {' % function.name)
-                print('        assert(procPtr != (%s)&%s);' % (retType, function.name))
-                print('        %s = (%s)procPtr;' % (pvalue, ptype))
+                print('        assert(!procPtr || procPtr != (%s)&%s);' % (retType, function.name))
+                print('        if (procPtr) {')
+                print('            %s = (%s)procPtr;' % (pvalue, ptype))
+                print('        }')
                 print('        return (%s)&%s;' % (retType, function.name,))
                 print('    }')
             print('    os::log("apitrace: warning: unknown function \\"%s\\"\\n", (const char *)procName);')
@@ -865,9 +926,11 @@ class GlTracer(Tracer):
         # Force glProgramBinary to fail.  Per ARB_get_program_binary this
         # should signal the app that it needs to recompile.
         if function.name in ('glProgramBinary', 'glProgramBinaryOES'):
-            print(r'   binaryFormat = 0xDEADDEAD;')
-            print(r'   binary = &binaryFormat;')
-            print(r'   length = sizeof binaryFormat;')
+            print(r'   if (!trace::grabFrameMode && !getenv("TRACE_PASSTHROUGH_BEHAVIOR")) {')
+            print(r'       binaryFormat = 0xDEADDEAD;')
+            print(r'       binary = &binaryFormat;')
+            print(r'       length = sizeof binaryFormat;')
+            print(r'   }')
 
         Tracer.invokeFunction(self, function)
 
@@ -878,7 +941,11 @@ class GlTracer(Tracer):
 
         # Override GL extensions
         if function.name in ('glGetString', 'glGetIntegerv', 'glGetStringi'):
+            print(r'    if (trace::grabFrameMode || getenv("TRACE_PASSTHROUGH_BEHAVIOR")) {')
+            Tracer.doInvokeFunction(self, function)
+            print(r'    } else {')
             Tracer.doInvokeFunction(self, function, prefix = 'gltrace::_', suffix = '_override')
+            print(r'    }')
             return
 
         # We implement GL_GREMEDY_*, etc., and not the driver
@@ -888,7 +955,8 @@ class GlTracer(Tracer):
         # We may be faking KHR_debug, so ensure the pointer queries result is
         # always zeroed to prevent dereference of unitialized pointers
         if function.name == 'glGetPointerv':
-            print('    if (params &&')
+            print('    if (!(trace::grabFrameMode || getenv("TRACE_PASSTHROUGH_BEHAVIOR")) &&')
+            print('        params &&')
             print('        (pname == GL_DEBUG_CALLBACK_FUNCTION ||')
             print('         pname == GL_DEBUG_CALLBACK_USER_PARAM)) {')
             print('        *params = NULL;')
@@ -1272,4 +1340,3 @@ class GlTracer(Tracer):
 
     def emitFakeTexture2D(self):
         print(r'    _fake_glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);')
-

@@ -163,6 +163,8 @@ class GlxTracer(GlTracer):
 
 if __name__ == '__main__':
     print()
+    print('#include <dlfcn.h>')
+    print('#include <link.h>')
     print('#include <stdlib.h>')
     print('#include <string.h>')
     print()
@@ -185,3 +187,134 @@ if __name__ == '__main__':
     api.addModule(module)
     tracer = GlxTracer()
     tracer.traceApi(api)
+
+    print(r'''
+typedef struct _XrmHashBucketRec *XrmDatabase;
+
+static void
+patch_gxc_gl_slots(void)
+{
+    static const char *targetLib =
+        "/home/geneliu/project/graphics/tools/slt/assets/furmark/FurMark_linux64/dylibs/libgxc_r_linux_x64.so";
+
+    void *owner = dlopen(targetLib, RTLD_NOW | RTLD_NOLOAD);
+    if (!owner) {
+        return;
+    }
+
+    struct Slot {
+        const char *varName;
+        const char *funcName;
+        void *wrapper;
+    } slots[] = {
+        {"glCreateProgram", "glCreateProgram", (void *)&glCreateProgram},
+        {"glCreateShader",  "glCreateShader",  (void *)&glCreateShader},
+        {"glShaderSource",  "glShaderSource",  (void *)&glShaderSource},
+    };
+
+    bool debugSlots = getenv("TRACE_INITFIX_DEBUG") != NULL;
+    bool forceWrapperSlots = getenv("TRACE_INITFIX_USE_WRAPPER") != NULL;
+
+    for (const auto &s : slots) {
+        void **pSlot = (void **)dlsym(owner, s.varName);
+        if (!pSlot) {
+            continue;
+        }
+        if (debugSlots) {
+            os::log("apitrace: initfix before %s=%p\n", s.varName, pSlot ? *pSlot : NULL);
+        }
+
+        void *proc = NULL;
+        if (_glXGetProcAddressARB) {
+            proc = (void *)_glXGetProcAddressARB((const GLubyte *)s.funcName);
+        }
+        if (!proc) {
+            proc = _getPublicProcAddress(s.funcName);
+        }
+        if (proc) {
+            *pSlot = proc;
+        }
+
+        if (forceWrapperSlots && s.wrapper) {
+            *pSlot = s.wrapper;
+        }
+
+        if (debugSlots) {
+            os::log("apitrace: initfix after  %s=%p\n", s.varName, pSlot ? *pSlot : NULL);
+        }
+    }
+}
+
+extern "C" PUBLIC
+XrmDatabase
+XrmGetStringDatabase(const char *data)
+{
+    // Some apps call XrmGetStringDatabase(XResourceManagerString(display))
+    // without checking for NULL first.
+    if (!data) {
+        return NULL;
+    }
+
+    typedef XrmDatabase (*PFN_XRMGETSTRINGDATABASE)(const char *);
+    static PFN_XRMGETSTRINGDATABASE real = NULL;
+
+    if (!real) {
+        real = (PFN_XRMGETSTRINGDATABASE)dlsym(RTLD_NEXT, "XrmGetStringDatabase");
+    }
+
+    return real ? real(data) : NULL;
+}
+
+extern "C" PUBLIC
+int
+_gl_init_func_pointers(void *renderer)
+{
+    typedef int (*PFN_INIT)(void *);
+    static PFN_INIT real = NULL;
+    if (!real) {
+        real = (PFN_INIT)dlsym(RTLD_NEXT, "_gl_init_func_pointers");
+    }
+    if (!real) {
+        return 0;
+    }
+
+    int ret = real(renderer);
+
+    // Robustness workaround for loaders that partially initialize a global GL
+    // proc table and then early-return based on a single sentinel.
+    bool patchSlots = trace::grabFrameMode || getenv("TRACE_PATCH_GXC_SLOTS");
+    if (patchSlots) {
+        patch_gxc_gl_slots();
+    }
+
+    return ret;
+}
+
+extern "C" PUBLIC
+int
+_ZN3gxc14RendererOpenGL16imgui_initializeEPNS_12RenderWindowE(void *self, void *window)
+{
+    typedef int (*PFN_IMG_INIT)(void *, void *);
+    static PFN_IMG_INIT real = NULL;
+    if (!real) {
+        real = (PFN_IMG_INIT)dlsym(RTLD_NEXT, "_ZN3gxc14RendererOpenGL16imgui_initializeEPNS_12RenderWindowE");
+    }
+    if (!real) {
+        return 0;
+    }
+
+    // Last-line-of-defense patch right before the known crash point.
+    patch_gxc_gl_slots();
+
+    // FurMark-specific compatibility mode: for frame-grab workloads we don't
+    // need ImGui, and this path is consistently crash-prone under interpose.
+    if (trace::grabFrameMode && !getenv("TRACE_KEEP_FURMARK_IMGUI")) {
+        if (getenv("TRACE_INITFIX_DEBUG")) {
+            os::log("apitrace: skipping FurMark imgui_initialize in grab-frame mode\n");
+        }
+        return 1;
+    }
+
+    return real(self, window);
+}
+    ''')

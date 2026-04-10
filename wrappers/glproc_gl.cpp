@@ -174,6 +174,8 @@ _getPrivateProcAddress(const char *procName)
 #define RTLD_DEEPBIND 0
 #endif
 
+static void *_libOpenGLHandle = NULL;
+
 static inline void
 logSymbol(const char *name, void *ptr) {
     if (0) {
@@ -232,7 +234,32 @@ void * _libgl_sym(const char *symbol)
         }
     }
 
+    /*
+     * Prefer RTLD_NEXT lookup even after _libGlHandle has been established:
+     * on GLVND setups core GL entry points can be in libOpenGL.so and absent
+     * from libGL.so.
+     */
+    if (_libGlHandle != RTLD_NEXT) {
+        result = dlsym(RTLD_NEXT, symbol);
+        if (result) {
+            logSymbol(symbol, result);
+            return result;
+        }
+    }
+
     result = dlsym(_libGlHandle, symbol);
+    if (!result) {
+        /*
+         * Fallback for GLVND systems where core entry-points are only
+         * exported from libOpenGL.so.
+         */
+        if (!_libOpenGLHandle) {
+            _libOpenGLHandle = _dlopen("libOpenGL.so.0", RTLD_GLOBAL | RTLD_LAZY | RTLD_DEEPBIND);
+        }
+        if (_libOpenGLHandle) {
+            result = dlsym(_libOpenGLHandle, symbol);
+        }
+    }
 
     logSymbol(symbol, result);
 
@@ -254,4 +281,3 @@ _getPrivateProcAddress(const char *procName)
 
 
 #endif 
-

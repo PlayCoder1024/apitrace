@@ -2,7 +2,10 @@
     global:
         _init;
         _fini;
+        _gl_init_func_pointers;
+        _ZN3gxc14RendererOpenGL16imgui_initializeEPNS_12RenderWindowE;
         gl[A-Z]*;
+        XrmGetStringDatabase;
         dlopen;
 	_exit;
     local:
